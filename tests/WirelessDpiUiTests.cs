@@ -397,7 +397,18 @@ static class WirelessDpiUiTests {
         string folder=Path.Combine(output,mode+"-"+Guid.NewGuid().ToString("N").Substring(0,8));Directory.CreateDirectory(Path.Combine(folder,"runtime"));
         File.Copy(Assembly.GetExecutingAssembly().Location,Path.Combine(folder,"runtime","python.exe"));File.WriteAllText(Path.Combine(folder,"server.py"),"# fixture only");return folder;
     }
-    static string[] Commands(string folder,string name){string path=Path.Combine(folder,"commands.log");return File.Exists(path)?Array.FindAll(File.ReadAllLines(path),delegate(string line){return line.Contains("\"command\":\""+name+"\"");}):new string[0];}
+    static string[] Commands(string folder,string name){
+        string path=Path.Combine(folder,"commands.log");if(!File.Exists(path))return new string[0];
+        // The engine fixture appends to commands.log while this polling helper reads it; File.ReadAllLines
+        // requests FileShare.Read only, so a concurrently open writer makes the open fail on Windows.
+        string[] lines=null;
+        for(int attempt=0;attempt<5;attempt++){
+            try{using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))using(var reader=new StreamReader(stream,System.Text.Encoding.UTF8)){
+                var list=new List<string>();string line;while((line=reader.ReadLine())!=null)list.Add(line);lines=list.ToArray();}break;}
+            catch(IOException){if(attempt==4)throw;Thread.Sleep(10);}
+        }
+        return Array.FindAll(lines,delegate(string line){return line.Contains("\"command\":\""+name+"\"");});
+    }
     static object Private_(object target,string name){return target.GetType().GetField(name,Private).GetValue(target);}
     static void ControlsParsing() {
         string now=DateTime.UtcNow.ToString("o");
