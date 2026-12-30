@@ -61,6 +61,8 @@ namespace AtkBatteryTray {
         string wallpaper;
         string caption = "";
         bool hovered;
+        object motionHandle;
+        readonly SpringChannel hoverT = new SpringChannel(0f, SpringParams.Gentle);
 
         internal bool Interactive { get; private set; }
         internal string ResourceName { get; private set; }
@@ -202,8 +204,33 @@ namespace AtkBatteryTray {
             return new Rectangle((int)Math.Round((stage.Width * scale - w) / 2f), (int)Math.Round(room * scale + (maxH * scale - h) / 2f), w, h);
         }
 
-        protected override void OnMouseEnter(EventArgs e) { hovered = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { hovered = false; Invalidate(); base.OnMouseLeave(e); }
+        bool MotionAllowed { get { return Interactive && SharedMotionDriver.MotionEnabled && IsHandleCreated && Visible; } }
+
+        void EnsureMotion() {
+            if (motionHandle != null || IsDisposed) return;
+            motionHandle = SharedMotionDriver.Subscribe(delegate(float dt) {
+                if (IsDisposed || Disposing) { motionHandle = null; return false; }
+                bool active = hoverT.Step(dt);
+                Invalidate();
+                if (!active) motionHandle = null;
+                return active;
+            });
+        }
+
+        protected override void OnMouseEnter(EventArgs e) {
+            hovered = true;
+            hoverT.SetTarget(1f, MotionAllowed);
+            if (!hoverT.Settled) EnsureMotion();
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+        protected override void OnMouseLeave(EventArgs e) {
+            hovered = false;
+            hoverT.SetTarget(0f, MotionAllowed);
+            if (!hoverT.Settled) EnsureMotion();
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
         protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
         protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
         protected override void OnKeyDown(KeyEventArgs e) {
@@ -227,6 +254,7 @@ namespace AtkBatteryTray {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                 var area = new RectangleF(0.5f, 0.5f, lw - 1f, lh - 1f);
+                float ht = Interactive && !VisualDesign.HighContrast ? Math.Max(0f, Math.Min(1f, hoverT.Value)) : 0f;
                 using (var path = VisualDesign.RoundRect(area.X, area.Y, area.Width, area.Height, 10f)) {
                     if (VisualDesign.HighContrast) {
                         using (var fill = new SolidBrush(SystemColors.Window)) g.FillPath(fill, path);
@@ -235,7 +263,13 @@ namespace AtkBatteryTray {
                         WallpaperColors(wallpaper, out top, out bottom);
                         using (var fill = new LinearGradientBrush(new RectangleF(-1f, -1f, lw + 2f, lh + 2f), top, bottom, 70f)) g.FillPath(fill, path);
                     }
-                    using (var pen = new Pen(VisualDesign.HighContrast ? SystemColors.WindowText : Color.FromArgb(hovered && Interactive ? 150 : 70, hovered && Interactive ? palette.Accent : palette.Border), 1f)) g.DrawPath(pen, path);
+                    Color borderColor;
+                    if (VisualDesign.HighContrast) borderColor = SystemColors.WindowText;
+                    else {
+                        Color edge = ht > 0.001f ? SharedMotionDriver.LerpColor(palette.Border, palette.Accent, ht) : palette.Border;
+                        borderColor = Color.FromArgb((int)Math.Round(70 + 80 * ht), edge);
+                    }
+                    using (var pen = new Pen(borderColor, 1f)) g.DrawPath(pen, path);
                 }
                 if (image != null && visible.Width > 0 && visible.Height > 0) {
                     bool isPixel = currentLook != null && currentLook.IsPixelArt;
@@ -285,7 +319,7 @@ namespace AtkBatteryTray {
                 }
                 using (CompactRenderer.BeginControlTextSurface(g)) {
                     if (caption.Length > 0) Pill(g, caption, new PointF(8f, 7f), false);
-                    if (Interactive && hovered) Pill(g, Localization.T("plugins.look.zoom", "点击看大图"), new PointF(lw - 8f, lh - 27f), true);
+                    if (Interactive && hovered && ht > 0.01f) Pill(g, Localization.T("plugins.look.zoom", "点击看大图"), new PointF(lw - 8f, lh - 27f + (1f - ht) * 4f), true, ht);
                 }
                 if (Focused && ShowFocusCues) CompactRenderer.Outline(g, area, VisualDesign.HighContrast ? SystemColors.Highlight : palette.Accent, 1.4f);
             } finally {
@@ -293,14 +327,16 @@ namespace AtkBatteryTray {
             }
         }
 
-        static void Pill(Graphics g, string text, PointF anchor, bool alignRight) {
+        static void Pill(Graphics g, string text, PointF anchor, bool alignRight, float opacity = 1f) {
             float w = CompactRenderer.MeasureSingleLineWidth(g, text, 11f, true) + 18f;
             var r = new RectangleF(alignRight ? anchor.X - w : anchor.X, anchor.Y, w, 20f);
-            CompactRenderer.Fill(g, r, VisualDesign.HighContrast ? SystemColors.WindowText : Color.FromArgb(255, 30, 34, 44), 10f);
-            CompactRenderer.DrawLabel(g, text, r, 11f, true, VisualDesign.HighContrast ? SystemColors.Window : Color.FromArgb(255, 244, 246, 250), StringAlignment.Center, StringTrimming.None);
+            int a = (int)Math.Round(255 * Math.Max(0f, Math.Min(1f, opacity)));
+            CompactRenderer.Fill(g, r, VisualDesign.HighContrast ? SystemColors.WindowText : Color.FromArgb(a, 30, 34, 44), 10f);
+            CompactRenderer.DrawLabel(g, text, r, 11f, true, VisualDesign.HighContrast ? SystemColors.Window : Color.FromArgb(a, 244, 246, 250), StringAlignment.Center, StringTrimming.None);
         }
 
         protected override void Dispose(bool disposing) {
+            if (disposing && motionHandle != null) { SharedMotionDriver.Unsubscribe(motionHandle); motionHandle = null; }
             if (disposing && image != null) {
                 image.Dispose();
                 image = null;
