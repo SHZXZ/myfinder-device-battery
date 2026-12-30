@@ -244,3 +244,30 @@
 - **数值校验**：所有坐标与尺寸严禁 `NaN` / `Infinity`。
 - **本地图片安全**：`image.src` 仅允许皮肤目录内相对路径 PNG，拒绝路径穿越（`..`）、重解析点/符号链接、NTFS 备用数据流（`:`）和 Windows 保留设备名；单张 PNG `≤ 2 MiB`、尺寸 `≤ 2048×2048`（在 GDI+ 解码前预校验 IHDR 防解压炸弹），总解码内存 `≤ 32 MB`。
 - **防穿透锁死**：鼠标穿透状态下按住 **`Ctrl + 左 Alt`** 悬停在皮肤上即可临时解锁拖动，也可在控制中心或托盘菜单点击「归位解锁」。
+
+---
+
+## 7. 皮肤体检工具（`tools/skin_doctor.py`）
+
+自写或修改皮肤后，可先用仓库自带的离线体检脚本在任意平台（Windows / macOS / Linux，仅需 Python 3.10+）检查，再放进插件目录：
+
+```bash
+# 体检单个文件或整个文件夹
+python -X utf8 -I -B tools/skin_doctor.py path/to/my-skin.json
+python -X utf8 -I -B tools/skin_doctor.py path/to/my-skins-folder/
+
+# 体检全部内置皮肤
+python -X utf8 -I -B tools/skin_doctor.py --builtin
+
+# 警告也视为失败（用于提交前把关），或输出 JSON 供脚本读取
+python -X utf8 -I -B tools/skin_doctor.py --strict --json my-skin.json
+```
+
+脚本先复用 `tools/validate_community_contributions.py` 的严格安全/Schema 校验（禁用字段、外链、路径穿越、越界数值、重复 ID、图元预算），再补充以下可读性与布局检查：
+
+- **令牌解析**：每个 `$token` 引用在白昼与暗夜外观下都必须能解析到颜色（只写了 `lightTokens` 或只写了 `darkTokens` 会提示）。
+- **文字对比度**：静态文字颜色对照其实际底板（画布背景，或设备模板中文字后方最后一个卡片/胶囊填充）计算 WCAG 对比度，白昼与暗夜分别检查；普通文字要求 `≥ 4.5:1`，大号/加粗标题要求 `≥ 3.0:1`。半透明底板会按参考壁纸（白昼浅色、暗夜深色）合成，结果为近似值。
+- **越界检查**：`elements` 不得超出逻辑画布，`deviceTemplate` 不得超出单个设备卡片（`haze` 与 `line` 除外）。
+- **档位命名约定**：`supporter-*.json` 应声明高于 `free` 的 `minTier`，免费皮肤不应带 `supporter-` 前缀却声明付费档位。
+
+脚本只提供建议性警告，不修改任何文件；退出码 `0` 表示无错误，`1` 表示有错误（或 `--strict` 下有警告）。
