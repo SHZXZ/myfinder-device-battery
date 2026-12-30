@@ -321,8 +321,7 @@ def lint_document(data: Any, rel: str) -> dict[str, Any]:
                 bgs = _backdrop_for(elem, arr, space_w, space_h, tokens, canvas_bgs, wallpaper)
                 if not bgs:
                     bgs = [wallpaper]
-                fg = composite_over(rgba, bgs[0])
-                ratio = min(contrast_ratio(fg, bg) for bg in bgs)
+                ratio = min(contrast_ratio(composite_over(rgba, bg), bg) for bg in bgs)
                 needed = _LARGE_CONTRAST_RATIO if _is_large_text(elem) else _HIGH_CONTRAST_RATIO
                 if ratio + 1e-6 < needed:
                     warnings.append(
