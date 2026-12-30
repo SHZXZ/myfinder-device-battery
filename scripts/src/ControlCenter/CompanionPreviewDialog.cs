@@ -319,7 +319,8 @@ namespace AtkBatteryTray {
                 }
                 using (CompactRenderer.BeginControlTextSurface(g)) {
                     if (caption.Length > 0) Pill(g, caption, new PointF(8f, 7f), false);
-                    if (Interactive && hovered && ht > 0.01f) Pill(g, Localization.T("plugins.look.zoom", "点击看大图"), new PointF(lw - 8f, lh - 27f + (1f - ht) * 4f), true, ht);
+                    float pillT = VisualDesign.HighContrast ? (hovered ? 1f : 0f) : ht;
+                    if (Interactive && pillT > 0.01f) Pill(g, Localization.T("plugins.look.zoom", "点击看大图"), new PointF(lw - 8f, lh - 27f + (VisualDesign.HighContrast ? 0f : (1f - ht) * 4f)), true, pillT);
                 }
                 if (Focused && ShowFocusCues) CompactRenderer.Outline(g, area, VisualDesign.HighContrast ? SystemColors.Highlight : palette.Accent, 1.4f);
             } finally {
